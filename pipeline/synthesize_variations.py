@@ -20,9 +20,15 @@ PROMPT_FILE = Path(__file__).with_name("prompts") / "fusion_figure9.txt"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    base_url = os.getenv("REWRITER_BASE_URL")
     parser.add_argument("--input-file", type=Path, required=True)
     parser.add_argument("--output-file", type=Path, required=True)
-    parser.add_argument("--base-url", default=os.getenv("REWRITER_BASE_URL", "http://127.0.0.1:8000/v1"))
+    parser.add_argument(
+        "--base-url",
+        default=base_url,
+        required=base_url is None,
+        help="OpenAI-compatible rewriter base URL (or set REWRITER_BASE_URL)",
+    )
     parser.add_argument("--api-key", default=os.getenv("REWRITER_API_KEY"))
     parser.add_argument("--model", required=True)
     parser.add_argument("--num-variations", type=int, default=4)

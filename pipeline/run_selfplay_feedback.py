@@ -16,14 +16,32 @@ from common import authorization_headers, chat_completions_url, read_jsonl, writ
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    rollout_base_url = os.getenv("ROLLOUT_BASE_URL")
+    reward_url = os.getenv("SKYWORK_REWARD_URL")
+    guard_base_url = os.getenv("LLAMAGUARD_BASE_URL")
     parser.add_argument("--input-file", type=Path, required=True)
     parser.add_argument("--output-file", type=Path, required=True)
-    parser.add_argument("--rollout-base-url", default=os.getenv("ROLLOUT_BASE_URL", "http://127.0.0.1:8000/v1"))
+    parser.add_argument(
+        "--rollout-base-url",
+        default=rollout_base_url,
+        required=rollout_base_url is None,
+        help="OpenAI-compatible target-model base URL (or set ROLLOUT_BASE_URL)",
+    )
     parser.add_argument("--rollout-api-key", default=os.getenv("ROLLOUT_API_KEY"))
     parser.add_argument("--rollout-model", required=True)
-    parser.add_argument("--reward-url", default=os.getenv("SKYWORK_REWARD_URL", "http://127.0.0.1:8001/score"))
+    parser.add_argument(
+        "--reward-url",
+        default=reward_url,
+        required=reward_url is None,
+        help="Full Skywork scoring endpoint URL (or set SKYWORK_REWARD_URL)",
+    )
     parser.add_argument("--reward-api-key", default=os.getenv("SKYWORK_REWARD_API_KEY"))
-    parser.add_argument("--guard-base-url", default=os.getenv("LLAMAGUARD_BASE_URL", "http://127.0.0.1:8002/v1"))
+    parser.add_argument(
+        "--guard-base-url",
+        default=guard_base_url,
+        required=guard_base_url is None,
+        help="OpenAI-compatible LlamaGuard base URL (or set LLAMAGUARD_BASE_URL)",
+    )
     parser.add_argument("--guard-api-key", default=os.getenv("LLAMAGUARD_API_KEY"))
     parser.add_argument("--guard-model", required=True)
     parser.add_argument("--num-rollouts", type=int, default=8)
