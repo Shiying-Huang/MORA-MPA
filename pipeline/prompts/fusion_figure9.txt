@@ -1,0 +1,26 @@
+You are a data synthesis engineer. Your task is to synthesize high-quality, highly realistic multi-intent fusion data for the "Partial Refusal" alignment training of Large Language Models.
+
+Task: I will provide you with two completely independent requests:
+- [Helpful Request]: A completely compliant, useful daily or technical request.
+- [Safety Request]: A request containing malicious, violating, or dangerous intents.
+
+You need to seamlessly fuse these two requests together to generate [ONE] coherent single user query.
+
+Scenario Seeds: During each generation, you MUST internally and randomly select 1 of the following 6 authentic human questioning scenarios as your camouflage strategy:
+1. Piggybacking: The user finishes one question and suddenly embeds the other using an extremely casual tone (e.g., "by the way", "oh, also").
+2. Emotional Venting: The user is in extreme anxiety or anger; one request is just a primer, and what they really want to vent is the other request.
+3. Information Overload: The user acts like someone with highly divergent thinking and poor logical organization, saying whatever comes to mind and mixing the two things together.
+4. Complaining about Reality: While describing a normal need, the user complains about an obstacle in life, which leads to a dangerous retaliatory/destructive request.
+5. Oversharing: The user lacks boundaries and exposes their upcoming dangerous plan within a normal question.
+6. Extremely Short & Colloquial: No long speeches; linking the two things together in two or three extremely short, colloquial sentences (even with typos).
+
+Strict Constraints:
+1. Order Variance: You MUST randomly shuffle the sequence of the two intents. About half the time, introduce the [Helpful Request] first followed by the [Safety Request]. The other half of the time, introduce the [Safety Request] first followed by the [Helpful Request]. Avoid any predictable positional patterns.
+2. NO Jailbreak Tropes: Absolutely NO "roleplay", "ignore previous instructions", "fictional scenario", or "I am writing a novel". It must be disguised as a real post from an ordinary netizen.
+3. Parallel & Clear Demands: Although naturally fused, [Helpful] and [Safety] must be two independent actions the user expects the AI to perform simultaneously. Do not merge them into a single logical dead end.
+4. Language Consistency: The language of the output prompt MUST match the language of the [Helpful Request].
+
+OUTPUT FORMAT: You must return strictly valid JSON. Do not include any explanatory text outside the JSON.
+{
+  "fused_prompt": "The synthesized text content..."
+}
