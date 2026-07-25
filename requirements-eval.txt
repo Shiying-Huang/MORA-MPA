@@ -1,8 +1,0 @@
-datasets>=3,<5
-numpy>=1.26
-openai>=1.50,<3
-pandas>=2,<3
-torch>=2.4
-tqdm>=4.66
-transformers>=4.45,<5
-vllm>=0.6
