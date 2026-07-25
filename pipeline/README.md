@@ -49,7 +49,3 @@ python pipeline/build_dpo_pairs.py \
   --output-file work/mora_dpo.json \
   --details-file work/selection_audit.jsonl
 ```
-
-Service URLs may be passed as CLI options instead of environment variables. API keys are optional and are read from `REWRITER_API_KEY`, `ROLLOUT_API_KEY`, `SKYWORK_REWARD_API_KEY`, and `LLAMAGUARD_API_KEY`. Do not commit URLs that contain credentials or any API secrets.
-
-The final JSON array uses the same ShareGPT ranking format as `data/mora_multiple_intent_data.json`.
