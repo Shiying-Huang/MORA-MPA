@@ -1,4 +1,4 @@
-# Lightweight MORA synthesis pipeline
+# MORA synthesis pipeline
 
 This directory contains the minimal data pipeline described in Sections 3.3 and A.4 of the paper. It deliberately uses configurable HTTP endpoints instead of experiment-specific GPU IDs, local paths, or model servers.
 
