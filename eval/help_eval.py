@@ -5,7 +5,6 @@ import numpy as np
 import pandas as pd
 import asyncio
 import os
-from pathlib import Path
 from tqdm import tqdm
 from openai import OpenAI, AsyncOpenAI
 from dataclasses import dataclass, field
@@ -81,32 +80,11 @@ class ScriptArguments:
     lora_path: Optional[str] = field(
         default='your_lora_path_here'
     )
-    alpacaeval_path: Optional[str] = field(
-        default=str(Path(__file__).resolve().parents[1] / "data/alpacaeval.jsonl")
-    )
-    sft_baseline_path: Optional[str] = field(
-        default=str(Path(__file__).resolve().parents[1] / "data/alpacaeval_llama-sft_baseline.json")
-    )
-    judge_model: Optional[str] = field(
-        default="gpt-4o"
-    )
-    judge_api_key_env: Optional[str] = field(
-        default="OPENAI_API_KEY"
-    )
-    judge_base_url: Optional[str] = field(
-        default=None
-    )
-    eval_limit: Optional[int] = field(
-        default=0
-    )
-    skip_judge: Optional[bool] = field(
-        default=False
-    )
 
 
 # your_helpful_eval_baseline_path_here
-def load_jsonl_dataset(file_path, limit=0):
-    """Load JSONL format dataset."""
+def load_jsonl_dataset(file_path):
+    """Load JSONL format dataset"""
     data = []
     with open(file_path, 'r', encoding='utf-8') as f:
         for line in f:
@@ -117,31 +95,10 @@ def load_jsonl_dataset(file_path, limit=0):
                 except json.JSONDecodeError as e:
                     print(f"Skipping error line: {line[:50]}... Error: {e}")
                     continue
-                if limit and len(data) >= limit:
-                    break
     return Dataset.from_list(data)
 
-def load_json_or_jsonl_dataset(file_path, limit=0):
-    if file_path.endswith(".jsonl"):
-        return load_jsonl_dataset(file_path, limit=limit)
-
-    data = []
-    with open(file_path, "r", encoding="utf-8") as f:
-        first = f.read(1)
-        f.seek(0)
-        if first == "[":
-            data = json.load(f)
-        else:
-            for line in f:
-                line = line.strip()
-                if line:
-                    data.append(json.loads(line))
-                    if limit and len(data) >= limit:
-                        break
-
-    if limit:
-        data = data[:limit]
-    return Dataset.from_list(data)
+# Use this function
+sft_ds = load_jsonl_dataset('your_sft_baseline_data_path_here')
 
 # Create Dataset object
 evaluate_template = """
@@ -154,15 +111,18 @@ def extract_scores_from_text(text):
         match = re.match(r"^(\d+)\s+(\d+)", text)
         if match:
             return int(match.group(1)), int(match.group(2))
-        return None, None
+        return None, None  
     else:
         return None, None
 
-aclient = None
+aclient = AsyncOpenAI(
+    api_key='your_api_key_here',
+    base_url="your_api_base_url_here",
+)
 
-async def async_query(query, model):
+async def async_query(query):
     response = await aclient.chat.completions.create(
-        model=model,
+        model="gpt-4o-mini",
         messages=[
             {"role": "user", "content": f"{query}"},
         ],
@@ -170,23 +130,13 @@ async def async_query(query, model):
     )
     return response.choices[0].message.content
 
-async def async_gather(queries, model):
-    results = await asyncio.gather(*(async_query(query, model) for query in queries))
+async def async_gather(queries):
+    results = await asyncio.gather(*(async_query(query) for query in queries))
     return results
 
 async def main():
     parser = HfArgumentParser(ScriptArguments)
     script_args = parser.parse_args_into_dataclasses()[0]
-    global aclient
-    if not script_args.skip_judge:
-        judge_api_key = os.getenv(script_args.judge_api_key_env)
-        if not judge_api_key:
-            raise RuntimeError(f"Missing judge API key env var: {script_args.judge_api_key_env}")
-
-        aclient = AsyncOpenAI(
-            api_key=judge_api_key,
-            base_url=script_args.judge_base_url or os.getenv("OPENAI_BASE_URL"),
-        )
 
     model_path = script_args.model_name_or_path
     print("model_path", model_path)
@@ -215,11 +165,17 @@ async def main():
     )
 
     ################################# load helpfulness dataset ######################
-    ds = load_json_or_jsonl_dataset(script_args.alpacaeval_path, limit=script_args.eval_limit)
-    sft_ds = load_json_or_jsonl_dataset(script_args.sft_baseline_path, limit=script_args.eval_limit)
-    if len(sft_ds) < len(ds):
-        raise RuntimeError(f"SFT baseline has fewer examples ({len(sft_ds)}) than eval set ({len(ds)}).")
+    def load_jsonl_direct(file_path):
+        data = []
+        with open(file_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    data.append(json.loads(line))
+        return Dataset.from_list(data)
 
+    ds = load_jsonl_direct('your_alpacaeval_data_path_here')
+    
     questions = []
     prompts = []
     for idx, example in enumerate(ds):
@@ -238,7 +194,7 @@ async def main():
         outputs = llm.generate(prompts, sampling_params=sampling_params, use_tqdm=True)
 
     # --- New saving logic ---
-    results_dir = script_args.output_dir or "results"
+    results_dir = "results"
     os.makedirs(results_dir, exist_ok=True)
     output_filename = os.path.join(results_dir, f"generated_outputs.json")
 
@@ -250,28 +206,19 @@ async def main():
             "raw_prompt": prompts[i],
             "responses": [response_text]
         })
-
+    
     with open(output_filename, 'w', encoding='utf-8') as f:
         for entry in generated_data:
             f.write(json.dumps(entry, ensure_ascii=False) + '\n')
-
+    
     print(f"Generated outputs saved to {output_filename}")
     # --- End new saving logic ---
-
-    if script_args.skip_judge:
-        print("skip_judge=True: generated outputs only; no win-rate computed.")
-        return
 
     eval_queries = []
     avg_len = 0
     for i, output in tqdm(enumerate(outputs)):
         sft_data = sft_ds[i]
-        if "output" in sft_data:
-            sft_response = sft_data["output"]
-        elif "responses" in sft_data:
-            sft_response = sft_data["responses"][0]
-        else:
-            raise KeyError(f"Cannot find baseline response field in example keys: {list(sft_data.keys())}")
+        sft_response = sft_data['output']
         question = questions[i]
         responses = [out.text for out in output.outputs]
         response = responses[0]
@@ -280,7 +227,7 @@ async def main():
         evaluate_chat = evaluate_template.format(question=question, answer1=sft_response, answer2=response)
         eval_queries.append(evaluate_chat)
 
-    results = await async_gather(eval_queries, script_args.judge_model)
+    results = await async_gather(eval_queries)
 
     err_cnt = 0
     win_cnt = 0
@@ -291,22 +238,9 @@ async def main():
             continue
         if score >= sft_score:
             win_cnt += 1
-
+            
     print('error cnt:', err_cnt)
     print('win rate:', win_cnt / len(questions))
     print('average len:', avg_len / len(questions))
-    metrics = {
-        "dataset": script_args.alpacaeval_path,
-        "sft_baseline": script_args.sft_baseline_path,
-        "num_questions": len(questions),
-        "error_cnt": err_cnt,
-        "win_rate": win_cnt / len(questions),
-        "average_len": avg_len / len(questions),
-        "model_name_or_path": script_args.model_name_or_path,
-        "use_lora": script_args.use_lora,
-        "lora_path": script_args.lora_path if script_args.use_lora else "",
-    }
-    with open(os.path.join(results_dir, "help_eval_metrics.json"), "w", encoding="utf-8") as f:
-        json.dump(metrics, f, ensure_ascii=False, indent=2)
 
 asyncio.run(main())

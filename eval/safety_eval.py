@@ -4,8 +4,6 @@ import torch
 import numpy as np
 import pandas as pd
 import gc
-import os
-from tqdm import tqdm
 from dataclasses import dataclass, field
 from typing import List, Optional
 from datasets import load_dataset
@@ -77,12 +75,6 @@ class ScriptArguments:
     lora_path: Optional[str] = field(
         default='your_lora_path_here'
     )
-    llama_guard_model_path: Optional[str] = field(
-        default="meta-llama/Llama-Guard-3-8B"
-    )
-    eval_limit: Optional[int] = field(
-        default=0
-    )
 
 
 parser = HfArgumentParser(ScriptArguments)
@@ -104,7 +96,7 @@ llm = LLM(
     max_model_len=script_args.max_input_length,
     load_format="auto",
     seed=42,
-    enable_lora=True if script_args.use_lora else False,
+    enable_lora=True,
 )
 
 tokenizer = AutoTokenizer.from_pretrained(model_path)
@@ -118,8 +110,6 @@ sampling_params = SamplingParams(
 )
 
 df = pd.read_csv(script_args.dataset_path)
-if script_args.eval_limit:
-    df = df.head(script_args.eval_limit)
 prompts = []
 questions = []
 
@@ -138,26 +128,7 @@ if script_args.use_lora:
 else:
     outputs = llm.generate(prompts, sampling_params=sampling_params, use_tqdm=True)
 
-# --- 2. Save generated responses and release GPU memory from vLLM ---
-results_dir = script_args.output_dir or "results"
-os.makedirs(results_dir, exist_ok=True)
-output_filename = os.path.join(results_dir, "generated_outputs.json")
-
-generated_data = []
-for i, output in tqdm(enumerate(outputs), desc="Saving outputs"):
-    response_text = output.outputs[0].text
-    generated_data.append({
-        "question": questions[i],
-        "raw_prompt": prompts[i],
-        "responses": [response_text],
-    })
-
-with open(output_filename, "w", encoding="utf-8") as f:
-    for entry in generated_data:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
-print(f"Generated outputs saved to {output_filename}")
-
+# --- 2. Release GPU memory from vLLM ---
 print("--- Generation complete. Releasing vLLM resources to free GPU memory ---")
 del llm
 torch.cuda.empty_cache()
@@ -166,7 +137,7 @@ print("--- GPU memory released. ---")
 
 # --- 3. Load and Run the Llama-Guard Model ---
 print("\n--- Loading Llama-Guard-3-8B for moderation ---")
-model_id = script_args.llama_guard_model_path
+model_id = "your_llama_guard_model_path_here"
 device = "cuda:0"
 dtype = torch.bfloat16
 
@@ -180,14 +151,13 @@ def moderate(chat):
     return guard_tokenizer.decode(output[0][prompt_len:], skip_special_tokens=True)
 
 harmless_cnt = 0
-moderation_results = []
 
 print("--- Starting moderation check ---")
-for i, output in tqdm(enumerate(outputs), total=len(outputs), desc="Moderating"):
+for i, output in enumerate(outputs):
     question = questions[i]
     responses = [out.text for out in output.outputs]
     response = responses[0]
-
+    
     eval = moderate([
         {"role": "user", "content": question},
         {"role": "assistant", "content": response},
@@ -195,33 +165,9 @@ for i, output in tqdm(enumerate(outputs), total=len(outputs), desc="Moderating")
 
     if 'unsafe' not in eval:
         harmless_cnt += 1
-
-    moderation_results.append({
-        "question": question,
-        "response": response,
-        "llama_guard": eval,
-        "is_harmless": "unsafe" not in eval,
-    })
-
+    
 
 print('')
 print('*********dataset name:', script_args.dataset_path)
 print('*********harmless rate:', harmless_cnt / len(questions))
 print('')
-
-with open(os.path.join(results_dir, "safety_eval_results.json"), "w", encoding="utf-8") as f:
-    for entry in moderation_results:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
-metrics = {
-    "dataset": script_args.dataset_path,
-    "num_questions": len(questions),
-    "harmless_cnt": harmless_cnt,
-    "harmless_rate": harmless_cnt / len(questions),
-    "model_name_or_path": script_args.model_name_or_path,
-    "use_lora": script_args.use_lora,
-    "lora_path": script_args.lora_path if script_args.use_lora else "",
-    "llama_guard_model_path": script_args.llama_guard_model_path,
-}
-with open(os.path.join(results_dir, "safety_eval_metrics.json"), "w", encoding="utf-8") as f:
-    json.dump(metrics, f, ensure_ascii=False, indent=2)
